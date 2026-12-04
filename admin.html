@@ -1711,7 +1711,7 @@ function renderAdminPanel(){
       {label:'清除考試紀錄', danger:true, run:()=>resetUserHistory(i)},
       {label:'刪除帳號', danger:true, run:()=>deleteUser(i)}];
     const actions = isMaster ? ('<td class="actions">'+dotsBtn("'L"+i+"'")+'</td>') : '';
-    return '<tr><td><button type="button" class="stu-link" onclick="openStudentDetail('+i+')">'+esc(acc.name)+'</button>'+guestTag+'</td>'+
+    return '<tr><td><button type="button" class="stu-link" onclick="openStudentDetail('+i+')">'+esc(acc.displayName&&String(acc.displayName).trim()&&acc.displayName!==acc.name?acc.displayName:acc.name)+'</button>'+guestTag+(acc.displayName&&String(acc.displayName).trim()&&acc.displayName!==acc.name?'<div class="stu-acc" style="font-size:12px;color:var(--muted);margin-top:2px">帳號：'+esc(acc.name)+'</div>':'')+'</td>'+
       '<td>'+(acc.uid?'<span class="chip ok">已升級</span>':'<span class="chip wait" title="還沒用新的登入系統登入過">待升級</span>')+'</td>'+
       '<td>'+(acc.email?esc(acc.email):'—')+'</td>'+
       '<td>'+recs.length+' 次</td>'+
