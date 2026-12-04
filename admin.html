@@ -489,6 +489,13 @@ button.qb-yr-head:hover { background:#f4ede2; }
   .page-actions { justify-content:flex-start; }
   .tab { padding:10px 10px 11px; }
 }
+.dash-sm { font-size:20px; line-height:1.3; display:inline-block; overflow-wrap:anywhere; }
+@media(max-width:480px){
+  .brand-name { font-size:15px; }
+  .env-tag { font-size:10px; padding:1px 6px; }
+  .who .role-badge { display:none; }
+  .dash-cards .dash-card:last-child:nth-child(odd) { grid-column:1 / -1; }
+}
 </style>
 <!-- Firebase（真驗證：Auth + Firestore） -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
@@ -1510,14 +1517,15 @@ function renderDashboard(){
   let topName='—',topCnt=0; Object.keys(cnt).forEach(n=>{ if(cnt[n]>topCnt){topCnt=cnt[n];topName=n;} });
   const agg=_aggScores(recs);
   const subjArr=SUBJ_ORDER_ADMIN.filter(s=>agg[s]&&agg[s].t>0).map(s=>({s,pct:agg[s].pct,c:agg[s].c,t:agg[s].t}));
-  let weak='—'; if(subjArr.length){ const w=subjArr.slice().sort((a,b)=>a.pct-b.pct)[0]; weak=SUBJ_NAMES_ADMIN[w.s]+'（'+w.pct+'%）'; }
+  let weak='—', weakSub=''; if(subjArr.length){ const w=subjArr.slice().sort((a,b)=>a.pct-b.pct)[0]; weak='<span class="dash-sm">'+SUBJ_NAMES_ADMIN[w.s]+'</span>'; weakSub='正確率 '+w.pct+'%'; }
+  const topAcc=groups.find(g=>g.primary.name===topName); const topDisp=topAcc&&topAcc.primary.displayName&&String(topAcc.primary.displayName).trim()?topAcc.primary.displayName:topName;
   const card=(label,val,sub)=>'<div class="dash-card"><div class="dash-val">'+val+'</div><div class="dash-label">'+label+'</div>'+(sub?'<div class="dash-sub">'+sub+'</div>':'')+'</div>';
   let html='<div class="dash-cards">'
     +card('學生總數', groups.length, '')
     +card('今日作答', todayN+' 次', '近7天 '+weekN+' 次')
     +card('全體平均', avg+' 分', '共 '+recs.length+' 次作答')
-    +card('最活躍學生', esc(topName), topCnt?topCnt+' 次':'')
-    +card('最需加強', weak, '')
+    +card('最活躍學生', '<span class="dash-sm">'+esc(topDisp)+'</span>', topCnt?topCnt+' 次'+(topDisp!==topName?'・帳號 '+esc(topName):''):'')
+    +card('最需加強', weak, weakSub)
     +'</div>';
   // 近 30 天每日作答次數
   const days=[]; for(let k=29;k>=0;k--){ const d=new Date(); d.setDate(d.getDate()-k); days.push(_ymd(d)); }
