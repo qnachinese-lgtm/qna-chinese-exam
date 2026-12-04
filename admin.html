@@ -496,6 +496,14 @@ button.qb-yr-head:hover { background:#f4ede2; }
   .who .role-badge { display:none; }
   .dash-cards .dash-card:last-child:nth-child(odd) { grid-column:1 / -1; }
 }
+.rs-state { border-left:4px solid #c9bfb2; }
+.rs-state.on { border-left-color:#2e7d32; }
+.rs-state-row { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.rs-dot { width:12px; height:12px; border-radius:50%; background:#c9bfb2; flex:0 0 12px; }
+.rs-state.on .rs-dot { background:#2e7d32; box-shadow:0 0 0 4px #e6f2e8; }
+.rs-state-txt { flex:1; min-width:220px; display:flex; flex-direction:column; gap:3px; }
+.rs-state-txt b { font-size:15px; color:var(--ink); }
+.rs-state-txt span { font-size:13px; color:var(--muted); line-height:1.6; }
 </style>
 <!-- Firebase（真驗證：Auth + Firestore） -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
@@ -680,9 +688,9 @@ button.qb-yr-head:hover { background:#f4ede2; }
     <input type="hidden" id="modal-idx">
     <label>名稱</label>
     <input type="text" id="modal-name" placeholder="帳號名稱" maxlength="20">
-    <label>密碼 <span class="lb-hint">新增時必填，至少 6 碼</span></label>
+    <label>密碼 <span class="lb-hint" id="modal-pw-hint">新增時必填，至少 6 碼</span></label>
     <input type="password" id="modal-pw" placeholder="密碼">
-    <label>登入信箱</label>
+    <label>登入信箱 <span class="lb-hint" id="modal-email-hint"></span></label>
     <input type="email" id="modal-email" placeholder="Gmail 信箱">
     <div class="modal-error" id="modal-error"></div>
     <div class="modal-btns">
@@ -1652,7 +1660,7 @@ async function saveRegSettings(withCode){
   }
   try{
     if(withCode || inv) await _db.collection('config').doc('regSecret').set({code:code2});
-    await _db.collection('config').doc('regPublic').set({open, inviteRequired:inv, approval:apr, updatedAt:Date.now()});
+    await _db.collection('config').doc('regPublic').set({open, inviteRequired:inv, approval:apr, updatedAt:Date.now()}, {merge:true});
     _regPub={open, inviteRequired:inv, approval:apr}; _regCode=code2; renderRegPanel();
     const m=document.getElementById('rg-msg'); if(m) m.textContent = (inv && !code) ? '已自動產生邀請碼 '+code2+'，可以自己改掉再按「儲存邀請碼」' : '已儲存 ✓';
   }catch(e){ if(msg) msg.textContent='儲存失敗：'+(e.message||e); }
@@ -1721,7 +1729,7 @@ function renderAdminPanel(){
     const actions = isMaster ? ('<td class="actions">'+dotsBtn("'L"+i+"'")+'</td>') : '';
     return '<tr><td><button type="button" class="stu-link" onclick="openStudentDetail('+i+')">'+esc(acc.displayName&&String(acc.displayName).trim()&&acc.displayName!==acc.name?acc.displayName:acc.name)+'</button>'+guestTag+(acc.displayName&&String(acc.displayName).trim()&&acc.displayName!==acc.name?'<div class="stu-acc" style="font-size:12px;color:var(--muted);margin-top:2px">帳號：'+esc(acc.name)+'</div>':'')+'</td>'+
       '<td>'+(acc.uid?'<span class="chip ok">已升級</span>':'<span class="chip wait" title="還沒用新的登入系統登入過">待升級</span>')+'</td>'+
-      '<td>'+(acc.email?esc(acc.email):'—')+'</td>'+
+      '<td>'+(acc.email?esc(acc.email):'—')+(acc.emailChangeTo?'<div style="font-size:12px;color:#b8860b;margin-top:2px">待學生確認改為 '+esc(acc.emailChangeTo)+'</div>':'')+'</td>'+
       '<td>'+recs.length+' 次</td>'+
       '<td>'+lastScore+'</td>'+ actions +'</tr>';
   }).join('');
@@ -1961,8 +1969,10 @@ function openEditModal(gi){
   document.getElementById('modal-title').textContent='編輯帳號';
   document.getElementById('modal-name').value=acc.name||'';
   document.getElementById('modal-pw').value='';
-  document.getElementById('modal-email').value=acc.email||'';
+  document.getElementById('modal-email').value=acc.emailChangeTo||acc.email||'';
   document.getElementById('modal-error').textContent='';
+  const eh=document.getElementById('modal-email-hint'); if(eh) eh.textContent = acc.uid ? (acc.emailChangeTo?'等待學生確認新信箱（原本：'+acc.email+'）':'改了之後，學生下次登入會收到確認信，點連結才生效') : '';
+  const ph=document.getElementById('modal-pw-hint'); if(ph) ph.textContent = acc.uid ? '已升級帳號請關閉後用「寄重設密碼信」' : '留空表示不改';
   document.getElementById('admin-modal-overlay').style.display='flex';
 }
 function openAddModal(){
@@ -1973,6 +1983,7 @@ function openAddModal(){
   document.getElementById('modal-pw').value='';
   document.getElementById('modal-email').value='';
   document.getElementById('modal-error').textContent='';
+  { const eh=document.getElementById('modal-email-hint'); if(eh) eh.textContent=''; const ph=document.getElementById('modal-pw-hint'); if(ph) ph.textContent='新增時必填，至少 6 碼'; }
   document.getElementById('admin-modal-overlay').style.display='flex';
 }
 function closeModal(){ document.getElementById('admin-modal-overlay').style.display='none'; }
@@ -2023,7 +2034,14 @@ async function saveModal(){
     }
     rec.name=name;
     if(email && email!==(rec.email||'').toLowerCase()){
-      if(rec.uid){ err.textContent='已升級的帳號請由學習者自己在「帳號設定」改信箱'; return; }
+      if(rec.uid){
+        if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ err.textContent='信箱格式不正確'; return; }
+        if(_adminUsers.find(a=>a!==rec && (a.email||'').toLowerCase()===email)){ err.textContent='這個信箱已經有其他學習者使用'; return; }
+        rec.emailChangeTo=email; delete rec.emailChangeSentAt;
+        fbSaveUserDoc(rec); err.textContent=''; closeModal(); setTimeout(syncFromCloud, 500);
+        alert('已設定把登入信箱改為：'+email+'\n\n學生下次登入時，系統會寄確認信到新信箱，學生點信中的連結後才會生效（密碼不變）。\n在那之前，學生仍用原本的信箱登入。');
+        return;
+      }
       rec.email=email;
     }
     fbSaveUserDoc(rec);
@@ -2282,6 +2300,15 @@ async function esSaveQ(){
 <script>
 // ═══ 研究資料（v3.28）：使用紀錄摘要、去識別化匯出 Excel ═══
 let _rsData = null;
+let _rsCfg = {};
+async function setResearchOn(on){
+  if(_currentRole!=='master'){ alert('只有主管理員能切換'); return; }
+  const st0=_rsCfg.researchStart;
+  if(on && !confirm(st0 ? '繼續正式研究紀錄？\n（開始時間維持 '+new Date(st0).toLocaleString('zh-TW')+'）' : '從現在開始正式記錄研究資料？\n\n開始之後，學生的使用紀錄才會被記錄；匯出時也只會匯出現在之後的資料，之前的測試資料不會混進去。')) return;
+  if(!on && !confirm('暫停研究紀錄？暫停期間不會記錄學生的使用紀錄。')) return;
+  const data = on ? {researchOn:true, researchStart: st0 || Date.now()} : {researchOn:false};
+  try{ await _db.collection('config').doc('regPublic').set(data, {merge:true}); loadResearch(true); }catch(e){ alert('儲存失敗：'+(e.code||e.message)); }
+}
 async function loadResearch(force){
   const el=document.getElementById('research-body'); if(!el) return;
   if(_rsData && !force){ renderResearch(); return; }
@@ -2293,7 +2320,13 @@ async function loadResearch(force){
     get(_db.collection('essaySubs'), 'essaySubs'),
     get(_db.collection('usageLog'), 'usageLog'),
     get(_db.collection('config').doc('guestHistory').collection('records'), 'guestHistory')]);
-  _rsData = {recs, users, essays, usage, guests, at:Date.now()};
+  let cfg={}; try{ const c=await _db.collection('config').doc('regPublic').get(); cfg=c.exists?(c.data()||{}):{}; }catch(e){}
+  _rsCfg = cfg;
+  const st0 = cfg.researchStart||0;
+  const recT = r => r.startedAt||Date.parse((r.date||'')+'T'+(r.time||'00:00:00'))||0;
+  const all = {recs:recs.length, usage:usage.length, essays:essays.length, guests:guests.length};
+  _rsData = st0 ? {recs:recs.filter(r=>recT(r)>=st0), users, essays:essays.filter(e=>(e.createdAt||0)>=st0), usage:usage.filter(u=>(u.at||0)>=st0), guests:guests.filter(g=>recT(g)>=st0), at:Date.now(), all}
+                : {recs, users, essays, usage, guests, at:Date.now(), all};
   renderResearch();
 }
 function _rsCodes(){
@@ -2321,7 +2354,15 @@ function renderResearch(){
   const evc={}; d.usage.forEach(u=>{ evc[u.event]=(evc[u.event]||0)+1; });
   const EVN={visit:'打開網站',login:'登入',guest_start:'訪客試做',exam_start:'開始測驗',exam_finish:'交卷',exam_leave_noanswer:'沒作答就離開',review_start:'錯題複習',review_finish:'完成錯題複習',open:'打開頁面',download_pdf:'下載 PDF',share_result:'分享成績',leave:'離開網站'};
   const fmtS=s=>s==null?'—':(Math.floor(s/60)?Math.floor(s/60)+' 分 ':'')+(s%60)+' 秒';
-  let h='<div class="card rs-card"><div class="gm-head">'
+  const on=!!_rsCfg.researchOn, st0=_rsCfg.researchStart, isM=_currentRole==='master';
+  let h='<div class="card rs-card rs-state '+(on?'on':'off')+'"><div class="rs-state-row"><span class="rs-dot"></span><div class="rs-state-txt"><b>'
+      +(on?'正式研究紀錄中':(st0?'研究紀錄已暫停':'尚未開始正式研究（目前是測試期）'))+'</b><span>'
+      +(on?'從 '+new Date(st0).toLocaleString('zh-TW')+' 開始記錄。下面的數字與匯出只包含這之後的資料。'
+          :(st0?'暫停期間不記錄使用紀錄；已記錄的資料從 '+new Date(st0).toLocaleString('zh-TW')+' 開始。':'現在不會記錄學生的使用紀錄。等你正式開始研究時再按右邊的按鈕，之前的測試資料不會混進研究資料。'))
+      +'</span></div>'+(isM?'<button class="btn '+(on?'btn-secondary':'btn-primary')+'" onclick="setResearchOn('+(!on)+')">'+(on?'暫停紀錄':(st0?'繼續紀錄':'開始正式研究'))+'</button>':'')+'</div>'
+      +(!st0&&d.all&&(d.all.usage||d.all.recs)?'<div class="es-tip" style="margin:10px 0 0">下面目前顯示的都是測試期間的資料（'+d.all.recs+' 筆考試、'+d.all.usage+' 筆使用紀錄），正式開始後就不會算進去。</div>':'')
+      +'</div>';
+  h+='<div class="card rs-card"><div class="gm-head">'
     +'<div><div class="gm-big">'+Object.keys(C.map).length+' <small>人</small></div><div class="gm-lbl">參與者（學習者）</div></div>'
     +'<div><div class="gm-big">'+d.recs.length+' <small>次</small></div><div class="gm-lbl">考試紀錄・有計時 '+timed.length+' 次</div></div>'
     +'<div><div class="gm-big">'+fmtS(avgSec)+'</div><div class="gm-lbl">平均實際作答時間</div></div>'
