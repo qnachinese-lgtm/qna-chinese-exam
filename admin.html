@@ -504,6 +504,17 @@ button.qb-yr-head:hover { background:#f4ede2; }
 .rs-state-txt { flex:1; min-width:220px; display:flex; flex-direction:column; gap:3px; }
 .rs-state-txt b { font-size:15px; color:var(--ink); }
 .rs-state-txt span { font-size:13px; color:var(--muted); line-height:1.6; }
+.qe-rv-box { margin-top:14px; padding:12px 14px 4px; border:1px dashed var(--line); border-radius:12px; background:#fcfaf6; }
+.qe-rv { display:inline-flex; gap:4px; background:#f3ede3; border-radius:10px; padding:3px; margin-bottom:10px; }
+.qe-rv button { height:32px; padding:0 16px; border:none; border-radius:8px; background:none; font:inherit; font-size:13px; color:var(--muted); cursor:pointer; }
+.qe-rv button.on { background:#fff; color:var(--ink); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.06); }
+.qe-rv button.on[data-v="ok"] { color:#2e6b38; } .qe-rv button.on[data-v="fix"] { color:#b3261e; }
+.qi-rv { flex:0 0 auto; font-size:12px; padding:2px 8px; border-radius:6px; font-weight:600; align-self:center; }
+.qi-rv.ok { background:#e6f2e8; color:#2e6b38; } .qi-rv.fix { background:#fbeceb; color:#b3261e; }
+.qbi-list { max-height:50vh; overflow:auto; border:1px solid var(--line); border-radius:10px; margin:10px 0; }
+.qbi-row { padding:10px 12px; border-bottom:1px solid var(--line); font-size:13px; line-height:1.6; }
+.qbi-row:last-child { border-bottom:none; }
+.qbi-row b { color:var(--ink); } .qbi-row .f { color:var(--brand); font-weight:600; margin-right:4px; }
 </style>
 <!-- Firebase（真驗證：Auth + Firestore） -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
@@ -585,6 +596,9 @@ button.qb-yr-head:hover { background:#f4ede2; }
         <div class="page-head">
           <div class="page-head-text head-inline"><h2 class="page-title">題庫</h2><span id="qb-status" class="chip-note"></span></div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="qbExportReview()">匯出審查表</button>
+            <button class="btn btn-secondary master-only" onclick="document.getElementById('qb-import-file').click()">匯入審查表</button>
+            <input type="file" id="qb-import-file" accept=".xlsx" style="display:none" onchange="qbImportReview(this)">
             <button class="btn btn-primary" onclick="openQBEdit(-1)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>新增題目</button>
           </div>
         </div>
@@ -598,6 +612,7 @@ button.qb-yr-head:hover { background:#f4ede2; }
               <option value="culture">華人社會與文化</option>
             </select>
             <select id="qb-year" class="qb-ctrl" onchange="renderQBList()"><option value="">全部年份</option></select>
+            <select id="qb-rv" class="qb-ctrl" onchange="renderQBList()"><option value="">全部審查狀態</option><option value="none">未審查</option><option value="ok">正確</option><option value="fix">需修改</option></select>
             <div class="search-box"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><line x1="16" y1="16" x2="20.5" y2="20.5"/></svg><input id="qb-search" class="qb-ctrl" placeholder="搜尋題目、選項或解析" oninput="renderQBList()"></div>
             <span id="qb-count" class="chip-note"></span>
           </div>
@@ -751,6 +766,15 @@ button.qb-yr-head:hover { background:#f4ede2; }
       </div>
       <label>解析 <span class="qe-hint">第一行「對的答案：…」，其後每行「錯的選項：…」</span></label>
       <textarea id="qb-f-exp" rows="7"></textarea>
+      <label>出處／依據 <span class="qe-hint">例如：教育部《重編國語辭典》「度量」條、某教材第 3 章；學生看解析時會一起看到</span></label>
+      <textarea id="qb-f-src" rows="1"></textarea>
+      <div class="qe-rv-box">
+        <label>審查狀態 <span class="qe-hint">只有後台看得到</span></label>
+        <input type="hidden" id="qb-f-rv" value="">
+        <div class="qe-rv" id="qb-rv-seg"><button type="button" data-v="" onclick="qeSetRv('')">未審查</button><button type="button" data-v="ok" onclick="qeSetRv('ok')">正確</button><button type="button" data-v="fix" onclick="qeSetRv('fix')">需修改</button></div>
+        <label>修改意見 <span class="qe-hint">只有後台看得到</span></label>
+        <textarea id="qb-f-rvnote" rows="1" placeholder="例如：(B) 的說明要再查證"></textarea>
+      </div>
     </div>
     <div class="qe-foot">
       <button id="qb-delete-btn" class="btn btn-danger" style="display:none" onclick="deleteQBItem()">刪除這題</button>
@@ -988,8 +1012,10 @@ function renderQBList(){
   if(years.includes(curY)) ySel.value=curY;
   const yf=ySel.value;
   const kw=(document.getElementById('qb-search').value||'').trim();
-  const rows=arr.map((q,i)=>({q:q,i:i})).filter(o=>(!yf||String(o.q.yr)===yf)&&(!kw||((o.q.q||'')+(o.q.opts||[]).join('')+(o.q.exp||'')).indexOf(kw)>=0));
-  const cnt=document.getElementById('qb-count'); if(cnt) cnt.textContent=(yf||kw)?('找到 '+rows.length+' 題'):(arr.length+' 題');
+  const rvf=(document.getElementById('qb-rv')||{}).value||'';
+  const rows=arr.map((q,i)=>({q:q,i:i})).filter(o=>(!yf||String(o.q.yr)===yf)&&(!kw||((o.q.q||'')+(o.q.opts||[]).join('')+(o.q.exp||'')+(o.q.src||'')+(o.q.rvNote||'')).indexOf(kw)>=0)&&(!rvf||(rvf==='none'?!o.q.rv:o.q.rv===rvf)));
+  const nOk=arr.filter(q=>q.rv==='ok').length, nFix=arr.filter(q=>q.rv==='fix').length;
+  const cnt=document.getElementById('qb-count'); if(cnt) cnt.textContent=((yf||kw||rvf)?('找到 '+rows.length+' 題'):(arr.length+' 題'))+'・已審 '+(nOk+nFix)+'/'+arr.length+(nFix?'・需修改 '+nFix:'');
   // 同一年份內的題號
   const noInYear={}; const yrSeq={};
   arr.forEach((q,i)=>{ const y=String(q.yr); yrSeq[y]=(yrSeq[y]||0)+1; noInYear[i]=yrSeq[y]; });
@@ -999,7 +1025,7 @@ function renderQBList(){
     // 依年份由新到舊、同一年依題號排列，並加上年份標題
     rows.sort((a,b)=>(String(b.q.yr).localeCompare(String(a.q.yr)))||(noInYear[a.i]-noInYear[b.i]));
     const perYr={}; rows.forEach(o=>{ const y=String(o.q.yr); perYr[y]=(perYr[y]||0)+1; });
-    const filtering = !!(yf||kw);
+    const filtering = !!(yf||kw||rvf);
     const isOpen = y => filtering || _qbOpen.has(sub+'|'+y);
     const chev = '<svg class="ico qb-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>';
     html = (filtering ? '' : '<div class="qb-fold-bar"><button type="button" onclick="qbFoldAll(true)">全部展開</button><button type="button" onclick="qbFoldAll(false)">全部收起</button></div>');
@@ -1019,6 +1045,7 @@ function renderQBList(){
       html+='<button type="button" class="qi" onclick="openQBEdit('+o.i+')">'
         +'<span class="qi-meta"><span class="qi-yr">第 '+noInYear[o.i]+' 題</span></span>'
         +'<span class="qi-main"><span class="qi-stem">'+stem+'</span>'+(correct?'<span class="qi-correct">正解：'+correct+'</span>':'')+'</span>'
+        +(q.rv==='ok'?'<span class="qi-rv ok">正確</span>':q.rv==='fix'?'<span class="qi-rv fix" title="'+esc(q.rvNote||'')+'">需修改</span>':'')
         +ansHtml
         +'<span class="qi-edit"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><line x1="13.5" y1="6.5" x2="17.5" y2="10.5"/></svg></span>'
         +'</button>';
@@ -1028,6 +1055,85 @@ function renderQBList(){
   document.getElementById('qb-list').innerHTML=html;
 }
 
+
+// ═══ 題庫審查表：匯出成 Excel、審查完再匯入（v3.49） ═══
+const QB_RV_TXT={'':'未審查', ok:'正確', fix:'需修改'};
+const QB_COLS=['編號','年份','題號','題目','選項A','選項B','選項C','選項D','正確答案','也算對','送分題','解析','出處／依據','審查狀態','修改意見'];
+function qbRows(sub){
+  const arr=_qb[sub]||[], seq={}, out=[];
+  arr.forEach((q,i)=>{ const y=String(q.yr); seq[y]=(seq[y]||0)+1; out.push({q,i,no:seq[y],id:sub+'-'+y+'-'+String(seq[y]).padStart(2,'0')}); });
+  return out.sort((a,b)=>String(b.q.yr).localeCompare(String(a.q.yr))||a.no-b.no);
+}
+async function qbExportReview(){
+  try{ qbSetStatus('整理中…'); await _rsLoadXLSX();
+    const wb=XLSX.utils.book_new(), L='ABCD';
+    const info=[['題庫審查表'],['匯出時間：'+new Date().toLocaleString('zh-TW')],[''],['怎麼審查'],
+      ['1. 每一科一個工作表。白色欄位是網站目前的內容，可以直接修改。'],['2. 「出處／依據」「審查狀態」（未審查／正確／需修改）「修改意見」給你填。'],
+      ['3. 「編號」請不要改；匯入時靠它對應網站上的題目。'],['4. 改好後到後台「內容 → 題庫」按「匯入審查表」，會先列出改了哪些地方，確認後才寫入。'],['5. 題目裡的 <u>…</u> 是底線標記，請保留。']];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(info), '說明');
+    QB_ORDER.forEach(sub=>{
+      const rows=[QB_COLS].concat(qbRows(sub).map(o=>{ const q=o.q; return [o.id, String(q.yr), o.no, q.q||'', ...[0,1,2,3].map(k=>(q.opts||[])[k]||''), L[q.ans]||'', (q.alt||[]).map(a=>L[a]).join('、'), q.free?'是':'', q.exp||'', q.src||'', QB_RV_TXT[q.rv||''], q.rvNote||'']; }));
+      const ws=XLSX.utils.aoa_to_sheet(rows);
+      ws['!cols']=[16,7,6,40,22,22,22,22,8,8,7,60,24,10,34].map(w=>({wch:w}));
+      XLSX.utils.book_append_sheet(wb, ws, SUBJ_NAMES[sub]);
+    });
+    const d=new Date(), p=n=>String(n).padStart(2,'0');
+    XLSX.writeFile(wb, '題庫審查表_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'.xlsx');
+    qbSetStatus('已匯出 ✓');
+  }catch(e){ console.warn(e); qbSetStatus('匯出失敗：'+(e.message||e)); }
+}
+let _qbImport=null;
+async function qbImportReview(input){
+  const f=input.files&&input.files[0]; input.value=''; if(!f) return;
+  if(_currentRole!=='master'){ alert('只有主管理員能匯入'); return; }
+  try{ qbSetStatus('讀取中…'); await _rsLoadXLSX();
+    const wb=XLSX.read(await f.arrayBuffer(), {type:'array'});
+    const L='ABCD', RV={'未審查':'', '正確':'ok', '需修改':'fix'};
+    const changes=[]; let notFound=0;
+    QB_ORDER.forEach(sub=>{
+      const ws=wb.Sheets[SUBJ_NAMES[sub]]; if(!ws) return;
+      const map={}; qbRows(sub).forEach(o=>map[o.id]=o);
+      XLSX.utils.sheet_to_json(ws, {defval:''}).forEach(r=>{
+        const id=String(r['編號']||'').trim(); if(!id) return; const o=map[id]; if(!o){ notFound++; return; }
+        const q=o.q, nq=JSON.parse(JSON.stringify(q)), diff=[];
+        const set=(field,label,val,cur)=>{ if(String(val??'')!==String(cur??'')){ diff.push(label); return true; } return false; };
+        if(set('q','題目',String(r['題目']).trim(),q.q)) nq.q=String(r['題目']).trim();
+        [0,1,2,3].forEach(k=>{ const v=String(r['選項'+L[k]]).trim(); if(set('o','選項'+L[k],v,(q.opts||[])[k])) nq.opts[k]=v; });
+        const a=L.indexOf(String(r['正確答案']).trim().toUpperCase()); if(a>=0 && a!==q.ans){ diff.push('正確答案 '+L[q.ans]+'→'+L[a]); nq.ans=a; }
+        const alt=String(r['也算對']).toUpperCase().split(/[、,，\s]+/).filter(x=>x.length===1).map(x=>L.indexOf(x)).filter(x=>x>=0&&x!==nq.ans);
+        if(alt.join()!==(q.alt||[]).join()){ diff.push('也算對'); if(alt.length) nq.alt=alt; else delete nq.alt; }
+        const free=String(r['送分題']).trim()==='是'; if(free!==!!q.free){ diff.push('送分題'); if(free) nq.free=true; else delete nq.free; }
+        const exp=String(r['解析']).replace(/\r/g,'').trim(); if(set('exp','解析',exp,q.exp||'')) nq.exp=exp;
+        const src=String(r['出處／依據']).trim(); if(set('src','出處',src,q.src||'')){ if(src) nq.src=src; else delete nq.src; }
+        const rv=RV[String(r['審查狀態']).trim()]; if(rv!==undefined && rv!==(q.rv||'')){ diff.push('審查狀態→'+(QB_RV_TXT[rv])); if(rv){ nq.rv=rv; nq.rvAt=Date.now(); } else { delete nq.rv; delete nq.rvAt; } }
+        const note=String(r['修改意見']).trim(); if(set('rvNote','修改意見',note,q.rvNote||'')){ if(note) nq.rvNote=note; else delete nq.rvNote; }
+        if(diff.length) changes.push({sub, i:o.i, id, nq, diff, label:SUBJ_NAMES[sub]+' '+q.yr+' 年第 '+o.no+' 題'});
+      });
+    });
+    qbSetStatus('');
+    if(!changes.length){ alert('這份審查表跟網站目前的題庫一樣，沒有需要更新的地方。'+(notFound?'\n（有 '+notFound+' 列編號對不到題目，已略過）':'')); return; }
+    _qbImport=changes;
+    const subs=[...new Set(changes.map(c=>c.sub))].map(k=>SUBJ_NAMES[k]+' '+changes.filter(c=>c.sub===k).length+' 題').join('、');
+    let ov=document.getElementById('qbi-ov');
+    if(!ov){ ov=document.createElement('div'); ov.id='qbi-ov'; ov.style.cssText='display:none;position:fixed;inset:0;background:rgba(40,28,20,.45);z-index:1000;align-items:center;justify-content:center;padding:16px'; document.body.appendChild(ov); }
+    ov.innerHTML='<div class="qb-modal qe" style="max-width:640px;width:100%"><div class="qe-head"><h3>匯入審查表</h3></div><div class="qe-body">'
+      +'<div style="font-size:14px;line-height:1.7">共 <b>'+changes.length+'</b> 題有改動（'+subs+'）。'+(notFound?'另有 '+notFound+' 列編號對不到題目，會略過。':'')+'<br>確認後才會寫入，學生會看到新的內容。</div>'
+      +'<div class="qbi-list">'+changes.slice(0,300).map(c=>'<div class="qbi-row"><b>'+esc(c.label)+'</b><br>'+c.diff.map(d=>'<span class="f">'+esc(d)+'</span>').join(' ')+'</div>').join('')+(changes.length>300?'<div class="qbi-row">…還有 '+(changes.length-300)+' 題</div>':'')+'</div>'
+      +'</div><div class="qe-foot"><div class="modal-error" id="qbi-msg"></div><button class="btn btn-secondary" onclick="document.getElementById(\'qbi-ov\').style.display=\'none\'">取消</button><button class="btn btn-primary" onclick="qbApplyImport()">確認寫入</button></div></div>';
+    ov.style.display='flex';
+  }catch(e){ console.warn(e); qbSetStatus('讀取失敗：'+(e.message||e)); }
+}
+async function qbApplyImport(){
+  const ch=_qbImport||[]; if(!ch.length) return;
+  const msg=document.getElementById('qbi-msg'); msg.style.color='#8a8178'; msg.textContent='寫入中…';
+  const subs=[...new Set(ch.map(c=>c.sub))], backup={};
+  subs.forEach(k=>backup[k]=JSON.parse(JSON.stringify(_qb[k])));
+  ch.forEach(c=>{ _qb[c.sub][c.i]=c.nq; });
+  try{ for(const k of subs) await qbWriteSubject(k);
+    document.getElementById('qbi-ov').style.display='none'; _qbImport=null; renderQBList(); qbSetStatus('已匯入 '+ch.length+' 題 ✓');
+  }catch(e){ subs.forEach(k=>_qb[k]=backup[k]); msg.style.color='#b3261e'; msg.textContent='寫入失敗：'+(e.message||e); }
+}
+function qeSetRv(v){ document.getElementById('qb-f-rv').value=v; document.querySelectorAll('#qb-rv-seg button').forEach(b=>b.classList.toggle('on', b.dataset.v===v)); }
 function qeSetAns(k){
   document.getElementById('qb-f-ans').value=String(k);
   document.querySelectorAll('.qe-opt').forEach(el=>el.classList.toggle('is-ans', parseInt(el.dataset.k,10)===k));
@@ -1051,6 +1157,9 @@ function openQBEdit(idx){
   document.querySelectorAll('#qb-f-alt input').forEach(cb=>{ cb.checked = Array.isArray(q.alt) && q.alt.includes(parseInt(cb.value,10)); });
   qeSetAns(q.ans||0);
   document.getElementById('qb-f-exp').value=q.exp||'';
+  document.getElementById('qb-f-src').value=q.src||'';
+  document.getElementById('qb-f-rvnote').value=q.rvNote||'';
+  qeSetRv(q.rv||'');
   document.getElementById('qb-delete-btn').style.display=isNew?'none':'';
   document.getElementById('qb-edit-error').textContent='';
   document.getElementById('qb-edit-overlay').style.display='flex';
@@ -1076,6 +1185,8 @@ async function saveQBItem(){
   if(!yr||!qtext||opts.some(o=>!o)){ errEl.style.color='#b3261e'; errEl.textContent='年份、題目、四個選項都要填'; return; }
   const alt=[...document.querySelectorAll('#qb-f-alt input:checked')].map(cb=>parseInt(cb.value,10)).filter(k=>k!==ans);
   const item={yr:yr,q:qtext,opts:opts,ans:ans,exp:exp}; if(free) item.free=true; if(alt.length) item.alt=alt;
+  const src=document.getElementById('qb-f-src').value.trim(), rv=document.getElementById('qb-f-rv').value, rvNote=document.getElementById('qb-f-rvnote').value.trim();
+  if(src) item.src=src; if(rv) item.rv=rv; if(rvNote) item.rvNote=rvNote; if(rv) item.rvAt=Date.now();
   const isNew = idx<0 || idx>=(_qb[sub]||[]).length;
   const prev = isNew ? null : _qb[sub][idx];
   if(isNew) _qb[sub].push(item); else _qb[sub][idx]=item;
@@ -1121,7 +1232,7 @@ function enterPanel(email, role, name){
   badge.textContent = role==='master' ? '主管理員' : ('管理員'+(name?'（'+name+'）':''));
   badge.className = 'role-badge ' + (role==='master'?'role-master':'role-admin');
   document.getElementById('add-learner-btn').style.display = role==='master' ? '' : 'none';
-  document.querySelectorAll('.tab.master-only').forEach(t=>{ t.style.display = role==='master' ? '' : 'none'; });
+  document.querySelectorAll('.tab.master-only, .btn.master-only').forEach(t=>{ t.style.display = role==='master' ? '' : 'none'; });
   let _pg='overview'; try{ _pg=sessionStorage.getItem('qna_admin_page')||'overview'; }catch(e){}
   showPage(_pg);
   const _bt=document.getElementById('backup-target'); if(_bt) _bt.textContent = '目前連線的資料庫：'+FB_CONFIG.projectId+(IS_STAGING?'（測試版）':'（正式版）');
